@@ -56,6 +56,12 @@ requires NumPy 2 and would break the Materials Project client).
 
 The default MLIP is **eSEN-30M-OAM** (`backend: esen_oam`). Its weights are gated: request access to
 `facebook/OMAT24` on Hugging Face, then run `huggingface-cli login` once.
+The weights are downloaded once, on first use, to the Hugging Face cache (`~/.cache/huggingface`;
+set `HF_HOME` to move it) and shared by every project. To download them on a login node first:
+
+```bash
+python -c "from huggingface_hub import hf_hub_download as d; print(d('facebook/OMAT24', 'esen_30m_oam.pt'))"
+```
 
 Other MLIPs: set `backend` in `config.yaml` (or `--backend` in step 1) and install the matching package.
 Only steps 5 and 7 load the MLIP, so a second environment is only needed for those two scripts.
