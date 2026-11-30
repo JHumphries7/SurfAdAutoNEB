@@ -1,5 +1,7 @@
 """Step 5: energy map (PES) of the adatom over the surface with the MLIP. Run on a GPU node.
 
+  python 05_pes.py --list-slabs        (numbered slabs)
+  python 05_pes.py --slab 2            (every case of slab 2; use $SLURM_ARRAY_TASK_ID in a job array)
   python 05_pes.py --all
   python 05_pes.py 010_t1_Mo__Mo__a2
 """
@@ -18,8 +20,14 @@ from adatom.mlip import d3_from_config, get_calc
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("cases", nargs="*", help="case ids or numbers")
 ap.add_argument("--all", action="store_true")
+ap.add_argument("--slab", help="run every case of one slab (name or number from --list-slabs)")
+ap.add_argument("--list-slabs", action="store_true", help="print the numbered slabs and stop")
 ap.add_argument("--redo", action="store_true", help="recompute existing maps")
 a = ap.parse_args()
+if a.list_slabs:
+    for i, t in enumerate(project.slab_tags(), 1):
+        print(i, t)
+    raise SystemExit
 
 cfg = project.load_config()
 meta = project.load_json("cases.json")["slabs"]
@@ -28,7 +36,7 @@ d3 = d3_from_config(cfg)
 fmax, tol = cfg["mlip"]["fmax"], cfg["slab"]["plane_tol"]
 os.makedirs("pes", exist_ok=True)
 
-for tag, ads in sorted({(c["slab"], c["adatom"]) for c in project.pick_cases(a.cases, a.all)}):
+for tag, ads in sorted({(c["slab"], c["adatom"]) for c in project.pick_cases(a.cases, a.all, a.slab)}):
     out = f"pes/{tag}__{ads}.npz"
     if os.path.exists(out) and not a.redo:
         print(f"{out} exists, skipping (use --redo to recompute)")

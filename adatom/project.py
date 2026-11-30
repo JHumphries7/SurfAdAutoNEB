@@ -102,14 +102,30 @@ def choose(title, labels, preset=None):
             print("  ", err)
 
 
-def pick_cases(args_cases, use_all):
-    """Cases named on the command line (id or number), or all, or chosen from a prompt."""
+def slab_tags():
+    """Slab names in the order step 4 made them (numbered from 1 by --slab)."""
+    return list(load_json("cases.json")["slabs"])
+
+
+def pick_cases(args_cases, use_all, slab=None):
+    """Cases named on the command line (id or number), all of them, all cases of one slab
+    (slab = name or number from slab_tags), or chosen from a prompt."""
     cases = load_json("cases.json")["cases"]
     if not cases:
         sys.exit("No cases yet. Run 04_choose_cases.py first.")
     if use_all:
         return cases
+    if slab is not None:
+        tags = slab_tags()
+        tag = tags[int(slab) - 1] if str(slab).isdigit() and 1 <= int(slab) <= len(tags) else str(slab)
+        picked = [c for c in cases if c["slab"] == tag]
+        if not picked:
+            sys.exit(f"Unknown slab '{slab}'. Slabs:\n" + "\n".join(f"  {i} {t}" for i, t in enumerate(tags, 1)))
+        print(f"slab {tag}: " + ", ".join(c["id"] for c in picked))
+        return picked
     if not args_cases:
+        if not sys.stdin.isatty():
+            sys.exit("No cases given. Use --all, --slab N or case ids (a batch job cannot answer a prompt).")
         idx = choose("Cases:", [c["id"] for c in cases])
         return [cases[i] for i in idx]
     by_id = {c["id"]: c for c in cases}

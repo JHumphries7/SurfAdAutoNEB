@@ -24,6 +24,9 @@ a = ap.parse_args()
 cfg = project.load_config()
 for c in project.pick_cases(a.cases, a.all):
     cid, tag, shift = c["id"], c["slab"], tuple(c["shift"])
+    if not os.path.exists(f"pes/{tag}__{c['adatom']}.npz"):
+        print(f"{cid}: no energy map yet (run 05_pes.py for it), skipping")
+        continue
     d = np.load(f"pes/{tag}__{c['adatom']}.npz")
     E, Z, F, a1, a2, org = d["E_rel"], d["z_ads"], d["flags"], d["a1"], d["a2"], d["origin"]
     prim = read(f"slabs/{tag}_1x1.extxyz")

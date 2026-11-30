@@ -1,5 +1,6 @@
 """Step 7: climbing-image NEB with the MLIP, one per hop of the route. Run on a GPU node.
 
+  python 07_neb.py --slab 2            (every case of slab 2; use $SLURM_ARRAY_TASK_ID in a job array)
   python 07_neb.py --all
 Writes neb/<case>_hop<h>_{IS,TS,FS,band}.extxyz and neb/<case>.json.
 """
@@ -21,7 +22,13 @@ from adatom.mlip import d3_from_config, get_calc
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("cases", nargs="*", help="case ids or numbers")
 ap.add_argument("--all", action="store_true")
+ap.add_argument("--slab", help="run every case of one slab (name or number from --list-slabs)")
+ap.add_argument("--list-slabs", action="store_true", help="print the numbered slabs and stop")
 a = ap.parse_args()
+if a.list_slabs:
+    for i, t in enumerate(project.slab_tags(), 1):
+        print(i, t)
+    raise SystemExit
 
 cfg = project.load_config()
 meta = project.load_json("cases.json")["slabs"]
@@ -29,7 +36,7 @@ backend, relax = cfg["mlip"]["backend"], cfg["mlip"]["relax_substrate"]
 d3 = d3_from_config(cfg)
 os.makedirs("neb", exist_ok=True)
 
-for c in project.pick_cases(a.cases, a.all):
+for c in project.pick_cases(a.cases, a.all, a.slab):
     cid, tag, ads = c["id"], c["slab"], c["adatom"]
     m = meta[tag]
     d = np.load(f"pes/{tag}__{ads}.npz")

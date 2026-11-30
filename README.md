@@ -54,14 +54,36 @@ With a venv, load the module and activate the environment in every new shell and
 keeps NumPy below 2 (needed by fairchem 1.10) and pyarrow below 26 (pyarrow 26
 requires NumPy 2 and would break the Materials Project client).
 
-The default MLIP is **eSEN-30M-OAM** (`backend: esen_oam`). Its weights are gated: request access to
-`facebook/OMAT24` on Hugging Face, then run `huggingface-cli login` once.
-The weights are downloaded once, on first use, to the Hugging Face cache (`~/.cache/huggingface`;
-set `HF_HOME` to move it) and shared by every project. To download them on a login node first:
+The default MLIP is **eSEN-30M-OAM** (`backend: esen_oam`). Its weights are on Hugging Face behind a
+licence form, so do this once, on a login node:
 
-```bash
-python -c "from huggingface_hub import hf_hub_download as d; print(d('facebook/OMAT24', 'esen_30m_oam.pt'))"
-```
+1. Make a free account at [huggingface.co](https://huggingface.co).
+2. Open [huggingface.co/facebook/OMAT24](https://huggingface.co/facebook/OMAT24), accept the licence and submit
+   the access form. Once access is granted, the page shows the model files instead of the form.
+3. Make a token: profile picture → **Settings** → **Access Tokens** → **Create new token**, type **Read**.
+   Copy it right away; the full token is shown only once (if you lose it, use **Invalidate and refresh**).
+4. Choose where Hugging Face keeps the token and the weights. The default is `~/.cache/huggingface`; if your
+   home quota is small, put it in a project folder instead and set the same line in your GPU job scripts:
+
+   ```bash
+   echo 'export HF_HOME=/path/to/project/hf_cache' >> ~/.bashrc
+   source ~/.bashrc
+   ```
+
+5. With the environment active, log in and paste the token (nothing shows while you paste):
+
+   ```bash
+   hf auth login        # answer n if asked to add the token as a git credential
+   hf auth whoami       # prints your user name if it worked
+   ```
+
+6. Download the weights once (they are shared by every project):
+
+   ```bash
+   python -c "from huggingface_hub import hf_hub_download as d; print(d('facebook/OMAT24', 'esen_30m_oam.pt'))"
+   ```
+
+You only repeat the login if you change `HF_HOME`, delete the token on the website, or move to another machine.
 
 Other MLIPs: set `backend` in `config.yaml` (or `--backend` in step 1) and install the matching package.
 Only steps 5 and 7 load the MLIP, so a second environment is only needed for those two scripts.
@@ -240,12 +262,32 @@ Step 4 refuses to run until step 3 has saved the relaxed cell; `--unrelaxed` ski
 ### 5. Energy map (GPU)
 
 ```bash
-python $AB/05_pes.py --all
+python $AB/05_pes.py --list-slabs      # numbered slabs, e.g. 1 100_t3_C, 2 100_t4_Mo, ...
+python $AB/05_pes.py --slab 1          # every case (adatom species) of slab 1
+python $AB/05_pes.py --all             # everything, one after the other
 ```
 
 For each slab and adatom species, the adatom is placed on a grid over the surface cell. At each point its
 x and y are held fixed while its height and the slab relax. Symmetry is used to skip equivalent points.
-Submit this as a job on a GPU node. Finished maps are skipped on a rerun (`--redo` forces them).
+The clean slab is first relaxed with the MLIP (`pes/<slab>_clean.extxyz`); it does not need the DFT
+relaxations from step 4. Finished maps are skipped on a rerun (`--redo` forces them).
+
+Run it as a GPU job from the project folder, one job per slab (the cases of a slab share its clean slab).
+A Slurm job array does this without typing any case names; set the range to the number of slabs:
+
+```bash
+#SBATCH --array=1-4
+#SBATCH --gres=gpu:1
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=32G
+#SBATCH --time=08:00:00
+
+cd "$SLURM_SUBMIT_DIR"          # the project folder: submit with sbatch from there
+# load modules and activate the environment here, as on the login node
+AB=/path/to/SurfAdAutoNEB
+export HF_HOME=/path/to/project/hf_cache   # if you set one in step 6 of the install
+python $AB/05_pes.py --slab $SLURM_ARRAY_TASK_ID
+```
 
 ### 6. Migration path
 
@@ -266,11 +308,12 @@ If the route passes through intermediate minima, it is split into several hops.
 ### 7. NEB (GPU)
 
 ```bash
-python $AB/07_neb.py --all
+python $AB/07_neb.py --slab 1          # or --all, or case ids
 ```
 
 This relaxes the minima, runs a climbing-image NEB for each hop, and saves the start, saddle and end
-structures in `neb/`. It prints the MLIP barrier.
+structures in `neb/`. It prints the MLIP barrier. The same job-array script as step 5 works, with
+`07_neb.py` in place of `05_pes.py`.
 
 ### 8. DFT inputs for minima and saddles
 
