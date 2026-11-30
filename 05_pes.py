@@ -56,7 +56,8 @@ for tag, ads in sorted({(c["slab"], c["adatom"]) for c in project.pick_cases(a.c
             BFGS(slab, logfile=f"pes/{tag}_clean.log").run(fmax=fmax, steps=500)
             slab.set_constraint()
             slab.calc = None
-        write(clean_file, slab)
+        write(clean_file + ".tmp", slab, format="extxyz")   # rename at the end, so a killed job leaves no half file
+        os.replace(clean_file + ".tmp", clean_file)
 
     # grid: about grid_spacing apart; made finer if the surface symmetry needs it
     L = prim.cell.lengths()
@@ -72,8 +73,9 @@ for tag, ads in sorted({(c["slab"], c["adatom"]) for c in project.pick_cases(a.c
             break
         except ValueError:
             continue
-    np.savez(out, E=res["E"], E_rel=res["E_rel"], z_ads=res["z_ads"], flags=res["flags"],
+    np.savez(out + ".tmp.npz", E=res["E"], E_rel=res["E_rel"], z_ads=res["z_ads"], flags=res["flags"],
              a1=res["a1"], a2=res["a2"], origin=res["origin"])
+    os.replace(out + ".tmp.npz", out)
     bad = int((res["flags"] > 0).sum())
     print(f"wrote {out}: {g1}x{g2} grid, corrugation {np.nanmax(res['E_rel']):.3f} eV, {bad} flagged points")
 

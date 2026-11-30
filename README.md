@@ -289,6 +289,11 @@ export HF_HOME=/path/to/project/hf_cache   # if you set one in step 6 of the ins
 python $AB/05_pes.py --slab $SLURM_ARRAY_TASK_ID
 ```
 
+For shorter jobs (e.g. to fit a 4 h queue), run one case per job instead: `--array=1-<number of cases>` and
+`python $AB/05_pes.py $SLURM_ARRAY_TASK_ID` (case numbers are the order in `cases.json`). Cases of the same
+slab then each relax the clean slab once, which only takes a few minutes. A job that hits its time limit can
+simply be resubmitted: finished maps and the relaxed clean slab are kept, only the unfinished map restarts.
+
 ### 6. Migration path
 
 ```bash
