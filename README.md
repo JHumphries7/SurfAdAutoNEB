@@ -289,6 +289,11 @@ export HF_HOME=/path/to/project/hf_cache   # if you set one in step 6 of the ins
 python $AB/05_pes.py --slab $SLURM_ARRAY_TASK_ID
 ```
 
+The MLIP steps also run without a GPU (slower). To see how long they would take on given hardware, run
+`python $AB/time_mlip.py --slab 1` from the project folder in a short job on that hardware: it times the
+MLIP on that slab and estimates steps 5 and 7. On a CPU node, give the job one task with many cores
+(e.g. `--ntasks=1 --cpus-per-task=32`); the MLIP uses all of them.
+
 For shorter jobs (e.g. to fit a 4 h queue), run one case per job instead: `--array=1-<number of cases>` and
 `python $AB/05_pes.py $SLURM_ARRAY_TASK_ID` (case numbers are the order in `cases.json`). Cases of the same
 slab then each relax the clean slab once, which only takes a few minutes. A job that hits its time limit can
