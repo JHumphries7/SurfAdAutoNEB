@@ -1,6 +1,6 @@
 numpy<2
 pyarrow<26
-scipy
+scipy<1.15            # fairchem 1.10 uses scipy.special.sph_harm, removed in newer SciPy
 matplotlib
 ase>=3.23
 pymatgen
