@@ -29,13 +29,15 @@ Run the steps in order: the slabs in step 4 are cut from the cell relaxed in ste
 
 ## Install
 
-You need Python 3.10–3.12, Quantum ESPRESSO (`pw.x`; `neb.x` only for step 10) and a GPU for the MLIP steps.
+You need Python 3.10–3.12 and Quantum ESPRESSO (`pw.x`; `neb.x` only for step 10). The MLIP steps run on a
+GPU or, more slowly, on CPU cores (see step 5).
 
 ```bash
 git clone https://github.com/JHumphries7/SurfAdAutoNEB.git
 conda create -n adatom python=3.11
 conda activate adatom
 pip install fairchem-core==1.10.0          # the default MLIP (eSEN-30M-OAM); pulls torch 2.4 and numpy < 2
+pip install torch_scatter torch_sparse -f https://data.pyg.org/whl/torch-2.4.0+cu121.html   # compiled parts fairchem 1.10 needs
 pip install -r SurfAdAutoNEB/requirements.txt
 ```
 
@@ -46,8 +48,14 @@ module load python/3.12.10                 # or your cluster's Python 3.10-3.12 
 python -m venv ~/envs/adatom
 source ~/envs/adatom/bin/activate
 pip install fairchem-core==1.10.0
+pip install torch_scatter torch_sparse -f https://data.pyg.org/whl/torch-2.4.0+cu121.html   # compiled parts fairchem 1.10 needs
 pip install -r SurfAdAutoNEB/requirements.txt
 ```
+
+`torch_scatter` and `torch_sparse` must match your torch build: check it with
+`python -c "import torch; print(torch.__version__)"` and, if it is not `2.4.x+cu121`, use the matching index
+from data.pyg.org (e.g. `torch-2.4.0+cpu.html` for a CPU-only torch). The same wheels run on GPU and CPU nodes.
+To check the whole MLIP setup: `python -c "from fairchem.core import OCPCalculator; import torch_dftd; print('ok')"`.
 
 With a venv, load the module and activate the environment in every new shell and job script.
 `requirements.txt` also installs `torch-dftd` (D3 for the MLIP steps; it uses the torch that fairchem installed),
