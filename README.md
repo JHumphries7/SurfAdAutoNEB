@@ -320,6 +320,17 @@ This relaxes the minima, runs a climbing-image NEB for each hop, and saves the s
 structures in `neb/`. It prints the MLIP barrier. The same job-array script as step 5 works, with
 `07_neb.py` in place of `05_pes.py`.
 
+Surface symmetry (the same operations step 5 uses) saves work here and in step 8:
+
+- a hop that a symmetry operation maps onto an earlier hop (forwards or backwards) has the same saddle
+  energy, so it is skipped;
+- a hop that symmetry maps onto itself with start and end swapped (e.g. hollow → bridge → equivalent
+  hollow) has its saddle at the middle of the path. It gets one relaxation there, adatom x and y fixed,
+  instead of an NEB. This is used only if the energy map also peaks at the middle of the path.
+
+What was done for each hop is recorded in `neb/<case>.json` (`method`, `same_as`, `start_same_as`).
+`--no-symmetry` runs a full NEB for every hop.
+
 ### 8. DFT inputs for minima and saddles
 
 ```bash
@@ -328,8 +339,12 @@ python $AB/08_dft_inputs.py --all
 
 For each hop this writes, in `dft/<case>/`:
 
-- `*_min<h>_relax.pwi`: relaxation of the minimum
+- `*_min<h>_relax.pwi`: relaxation of the minimum the hop starts from
 - `*_ts<h>_relax.pwi`: the saddle point, relaxed with only the adatom's x and y fixed
+
+Minima and hops that step 7 found equivalent to an earlier one are not written, since their energies
+are identical, so the numbers `<h>` can have gaps (e.g. `min0`, `min1`, `ts0` only). Step 9 reads
+whatever files are there.
 
 Run them all with `pw.x`. With `--single-point` it also writes `*_ts<h>_scf.pwi`, a cheaper single point at the
 MLIP saddle geometry (less accurate; use `09_results.py --single-point` to read those instead).

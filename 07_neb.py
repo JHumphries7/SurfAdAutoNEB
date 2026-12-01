@@ -1,5 +1,9 @@
 """Step 7: climbing-image NEB with the MLIP, one per hop of the route. Run on a GPU node.
 
+Surface symmetry is used to save work: a hop equivalent to an earlier one is not repeated, and a hop
+that symmetry maps onto itself (start <-> end) has its saddle at the middle of the path, so it gets a
+relaxation there (adatom x, y fixed) instead of an NEB. Use --no-symmetry to run every NEB.
+
   python 07_neb.py --slab 2            (every case of slab 2; use $SLURM_ARRAY_TASK_ID in a job array)
   python 07_neb.py --all
 Writes neb/<case>_hop<h>_{IS,TS,FS,band}.extxyz and neb/<case>.json.
@@ -10,7 +14,8 @@ import os
 
 import numpy as np
 from ase import Atoms
-from ase.constraints import FixAtoms
+from ase.calculators.singlepoint import SinglePointCalculator
+from ase.constraints import FixAtoms, FixCartesian
 from ase.io import read, write
 from ase.mep import NEB
 from ase.optimize import BFGS
@@ -24,6 +29,7 @@ ap.add_argument("cases", nargs="*", help="case ids or numbers")
 ap.add_argument("--all", action="store_true")
 ap.add_argument("--slab", help="run every case of one slab (name or number from --list-slabs)")
 ap.add_argument("--list-slabs", action="store_true", help="print the numbered slabs and stop")
+ap.add_argument("--no-symmetry", action="store_true", help="run a full NEB for every hop")
 a = ap.parse_args()
 if a.list_slabs:
     for i, t in enumerate(project.slab_tags(), 1):
@@ -41,6 +47,7 @@ for c in project.pick_cases(a.cases, a.all, a.slab):
     m = meta[tag]
     d = np.load(f"pes/{tag}__{ads}.npz")
     a1, a2 = d["a1"], d["a2"]
+    surf = pt.PeriodicSurface(d["E_rel"], a1, a2, d["origin"])
     surf_z = pt.PeriodicSurface(d["z_ads"], a1, a2, d["origin"])
     ideal = read(f"slabs/{tag}_1x1.extxyz").repeat((*m["repeat"], 1))
     clean = read(f"pes/{tag}_clean.extxyz")
@@ -48,45 +55,91 @@ for c in project.pick_cases(a.cases, a.all, a.slab):
     if not paths:
         raise SystemExit(f"no route for {cid}: run 06_path.py first")
 
-    def relaxed_state(xy):
-        """Slab + adatom at xy, fully relaxed (adatom free)."""
+    def relaxed_state(xy, fix_xy=False):
+        """Slab + adatom at xy, relaxed (adatom free, or only its height if fix_xy)."""
         at = clean.copy() + Atoms(ads, positions=[[xy[0], xy[1], surf_z(xy)[0]]])
         fixed = at.positions[:, 2] < m["zcut"] if relax else np.arange(len(at)) < len(clean)
-        at.set_constraint(FixAtoms(mask=fixed))
+        cons = [FixAtoms(mask=fixed)]
+        if fix_xy:
+            cons.append(FixCartesian(len(at) - 1, mask=(True, True, False)))
+        at.set_constraint(cons)
         at.calc = get_calc(backend, d3)
         BFGS(at, logfile=None).run(fmax=0.01, steps=1000)
         return at
+
+    def single_points(images):
+        """Give every image its own stored energy and forces."""
+        calc = get_calc(backend, d3)
+        for im in images:
+            im.calc = calc
+            e, f = im.get_potential_energy(), im.get_forces(apply_constraint=False)
+            im.calc = SinglePointCalculator(im, energy=e, forces=f)
+        return np.array([im.get_potential_energy() for im in images])
 
     # end points: the minima along the route, then the periodic image of the first one
     states = [relaxed_state(p[0]) for p in paths]
     shift = c["shift"][0] * a1 + c["shift"][1] * a2
     states.append(pt.translate_state(states[0], ideal, shift))
     E_min = [s.get_potential_energy() for s in states[:-1]]
+    ops = [] if a.no_symmetry else pt.surface_ops(read(f"slabs/{tag}_1x1.extxyz"), symprec=1e-2)
+    xy = [s.positions[-1, :2] for s in states]          # adatom positions of the minima
 
     hops = []
     for h, path in enumerate(paths):
         IS, FS = states[h], states[h + 1]
-        path = path.copy()
-        path[0], path[-1] = IS.positions[-1, :2], FS.positions[-1, :2]
-        images = pt.neb_images_from_path(IS, FS, path, surf_z, n_images=cfg["neb"]["n_images"])
-        calc = get_calc(backend, d3)
-        for im in images:
-            im.calc = calc
-        neb = NEB(images, k=1.0, climb=False, method="improvedtangent", allow_shared_calculator=True)
-        opt = BFGS(neb, logfile=f"neb/{cid}_hop{h}.log")
-        opt.run(fmax=0.45, steps=200)                  # plain NEB first
-        neb.climb = True
-        converged = opt.run(fmax=cfg["neb"]["fmax"], steps=500)
+        write(f"neb/{cid}_hop{h}_IS.extxyz", IS)
+        info = {"hop": h, "start_same_as": next((k for k in range(h) if pt.related(ops, a1, a2, [(xy[h], xy[k])])), None)}
+        same, flipped = None, False                    # an earlier hop that symmetry maps onto this one
+        for k in range(h):
+            if pt.related(ops, a1, a2, [(xy[h], xy[k]), (xy[h + 1], xy[k + 1])]):
+                same = k
+            elif pt.related(ops, a1, a2, [(xy[h], xy[k + 1]), (xy[h + 1], xy[k])]):
+                same, flipped = k, True                # same hop, run backwards
+            if same is not None:
+                break
+        if same is not None:                           # same saddle energy, nothing to compute
+            prev = hops[same]
+            info.update({k: prev[k] for k in ("converged", "saddle_is_interior", "E_saddle_minus_lowest_min")},
+                        forward=prev["reverse" if flipped else "forward"],
+                        reverse=prev["forward" if flipped else "reverse"],
+                        same_as=same, method=f"same as hop {same}" + (" (reversed)" if flipped else ""))
+            hops.append(info)
+            print(f"{cid} hop {h}: equivalent to hop {same} by symmetry, skipped")
+            continue
 
-        E = np.array([im.get_potential_energy() for im in images])
+        path = path.copy()
+        path[0], path[-1] = xy[h], xy[h + 1]
+        dist = np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
+        mid = np.array([np.interp(dist[-1] / 2, dist, path[:, k]) for k in range(2)])
+        top = path[int(np.argmax(surf(path)))]          # highest point of the map along the path
+        symmetric = pt.related(ops, a1, a2, [(xy[h], xy[h + 1]), (xy[h + 1], xy[h])]) \
+            and np.linalg.norm(top - mid) < 0.2
+        if symmetric:                                   # saddle fixed by symmetry: relax there, no NEB
+            images = [IS.copy(), relaxed_state(mid, fix_xy=True), FS.copy()]
+            E = single_points(images)
+            converged, method = True, "symmetric hop: saddle at the midpoint"
+        else:
+            images = pt.neb_images_from_path(IS, FS, path, surf_z, n_images=cfg["neb"]["n_images"])
+            calc = get_calc(backend, d3)
+            for im in images:
+                im.calc = calc
+            neb = NEB(images, k=1.0, climb=False, method="improvedtangent", allow_shared_calculator=True)
+            opt = BFGS(neb, logfile=f"neb/{cid}_hop{h}.log")
+            opt.run(fmax=0.45, steps=200)                  # plain NEB first
+            neb.climb = True
+            converged = bool(opt.run(fmax=cfg["neb"]["fmax"], steps=500))
+            E = single_points(images)
+            method = "climbing-image NEB"
         ts = int(np.argmax(E))
-        for name, im in (("IS", images[0]), ("TS", images[ts]), ("FS", images[-1])):
+        for name, im in (("TS", images[ts]), ("FS", images[-1])):
             write(f"neb/{cid}_hop{h}_{name}.extxyz", im)
         write(f"neb/{cid}_hop{h}_band.extxyz", images)
-        hops.append({"hop": h, "converged": bool(converged), "saddle_is_interior": 0 < ts < len(images) - 1,
+        info.update({"method": method, "same_as": None, "converged": converged,
+                     "saddle_is_interior": 0 < ts < len(images) - 1,
                      "E_saddle_minus_lowest_min": float(E.max() - min(E_min)),
                      "forward": float(E.max() - E[0]), "reverse": float(E.max() - E[-1])})
-        print(f"{cid} hop {h}: forward {hops[-1]['forward']:.3f} eV, converged = {converged}")
+        hops.append(info)
+        print(f"{cid} hop {h}: forward {info['forward']:.3f} eV ({method}), converged = {converged}")
 
     E_m = max(x["E_saddle_minus_lowest_min"] for x in hops)
     project.save_json(f"neb/{cid}.json", {"E_m_mlip": E_m, "hops": hops})

@@ -93,6 +93,20 @@ def surface_ops(prim: Atoms, symprec=1e-3):
     return uniq
 
 
+def related(ops, a1, a2, pairs, tol=0.2):
+    """True if one symmetry operation (plus one lattice translation) maps every p onto its q.
+    pairs: [(p, q), ...] of Cartesian xy adatom positions; tol in Angstrom."""
+    B = np.array([a1[:2], a2[:2]]).T
+    fp = [frac_inplane(p, a1, a2)[0] for p, _ in pairs]
+    fq = [frac_inplane(q, a1, a2)[0] for _, q in pairs]
+    for R, t in ops:
+        d = [R @ f + t - g for f, g in zip(fp, fq)]
+        L = np.rint(d[0])
+        if all(np.linalg.norm(B @ (di - L)) < tol for di in d):
+            return True
+    return False
+
+
 def irreducible_grid(m1, m2, ops, f_origin):
     """Map every grid node to a symmetry representative. Raises ValueError if the grid
     does not fit the symmetry (change m1/m2)."""
