@@ -5,6 +5,8 @@ Energies in eV, lengths in Angstrom."""
 from __future__ import annotations
 
 import heapq
+import os
+
 import numpy as np
 from ase import Atoms
 from ase.constraints import FixAtoms, FixCartesian, Hookean
@@ -139,10 +141,11 @@ def scan_pes(slab: Atoms, prim: Atoms, n_rep, ads_symbol: str, calc_factory,
              m1: int, m2: int, n_fixed_layers: int, *, relax_substrate=True,
              d0=None, fmax=0.02, steps=300, optimizer=BFGS, layer_tol=0.3,
              use_symmetry=True, symprec=1e-3, warm_start=True,
-             z_floor_offset=0.3, wall_k=10.0, traj_prefix=None, verbose=True):
+             z_floor_offset=0.3, wall_k=10.0, traj_prefix=None, verbose=True, checkpoint=None):
     """Constrained PES scan: adatom x, y fixed and z free; substrate relaxed except the
     bottom n_fixed_layers planes (or fully frozen if relax_substrate=False).
-    Flags: 1 = adatom hit the floor, 2 = not converged, 4 = surface atom moved > 0.5 A."""
+    Flags: 1 = adatom hit the floor, 2 = not converged, 4 = surface atom moved > 0.5 A.
+    checkpoint: .npz file updated after every point; a rerun continues from it."""
     n1, n2 = n_rep
     a1, a2 = prim.cell[0].copy(), prim.cell[1].copy()
     layers = layers_by_z(slab, layer_tol)
@@ -180,8 +183,16 @@ def scan_pes(slab: Atoms, prim: Atoms, n_rep, ads_symbol: str, calc_factory,
     E_nodes = np.full(len(nodes), np.nan)
     z_nodes = np.full(len(nodes), np.nan)
     flag_nodes = np.zeros(len(nodes), int)       # bit0 wall active, bit1 not converged, bit2 surface atom moved >0.5 A
+    if checkpoint and os.path.exists(checkpoint):
+        ck = np.load(checkpoint)
+        if (int(ck["m1"]), int(ck["m2"]), len(ck["E"])) == (m1, m2, len(nodes)):
+            E_nodes, z_nodes, flag_nodes = ck["E"].copy(), ck["z"].copy(), ck["flags"].copy()
+            if verbose:
+                print(f"[scan] continuing: {int(np.isfinite(E_nodes).sum())} points already done")
     prev = None
     for cnt, k in enumerate(order):
+        if np.isfinite(E_nodes[k]):
+            continue
         i, j = nodes[k]
         xy = cart_inplane(np.array([i / m1, j / m2]), a1, a2, origin)[0]
         if warm_start and prev is not None:
@@ -220,6 +231,9 @@ def scan_pes(slab: Atoms, prim: Atoms, n_rep, ads_symbol: str, calc_factory,
         E_nodes[k], z_nodes[k], flag_nodes[k] = E, atoms.positions[ia, 2], fl
         prev = atoms.copy()
         prev.calc = None
+        if checkpoint:                             # rename at the end, so a killed job leaves no half file
+            np.savez(checkpoint + ".tmp.npz", E=E_nodes, z=z_nodes, flags=flag_nodes, m1=m1, m2=m2)
+            os.replace(checkpoint + ".tmp.npz", checkpoint)
         if verbose and (cnt % max(1, len(nodes) // 10) == 0):
             print(f"[scan] {cnt+1}/{len(nodes)} node ({i},{j}) E={E:.4f} z={atoms.positions[ia,2]:.3f} flag={fl}")
     E = E_nodes[rep]

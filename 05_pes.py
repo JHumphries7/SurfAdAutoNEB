@@ -38,9 +38,11 @@ os.makedirs("pes", exist_ok=True)
 
 for tag, ads in sorted({(c["slab"], c["adatom"]) for c in project.pick_cases(a.cases, a.all, a.slab)}):
     out = f"pes/{tag}__{ads}.npz"
-    if os.path.exists(out) and not a.redo:
+    if os.path.exists(out) and not a.redo and not os.path.exists(f"pes/{tag}__{ads}.partial.npz"):
         print(f"{out} exists, skipping (use --redo to recompute)")
         continue
+    if a.redo and os.path.exists(f"pes/{tag}__{ads}.partial.npz"):
+        os.remove(f"pes/{tag}__{ads}.partial.npz")
     m = meta[tag]
     prim = read(f"slabs/{tag}_1x1.extxyz")
     slab = prim.repeat((*m["repeat"], 1))
@@ -69,13 +71,16 @@ for tag, ads in sorted({(c["slab"], c["adatom"]) for c in project.pick_cases(a.c
         try:
             res = pt.scan_pes(slab, prim, m["repeat"], ads, lambda: get_calc(backend, d3), g1, g2,
                               n_fixed_layers=n_fix, relax_substrate=relax, fmax=fmax, steps=300,
-                              optimizer=BFGS, layer_tol=tol, use_symmetry=sym, symprec=1e-2)
+                              optimizer=BFGS, layer_tol=tol, use_symmetry=sym, symprec=1e-2,
+                              checkpoint=f"pes/{tag}__{ads}.partial.npz")
             break
         except ValueError:
             continue
     np.savez(out + ".tmp.npz", E=res["E"], E_rel=res["E_rel"], z_ads=res["z_ads"], flags=res["flags"],
              a1=res["a1"], a2=res["a2"], origin=res["origin"])
     os.replace(out + ".tmp.npz", out)
+    if os.path.exists(f"pes/{tag}__{ads}.partial.npz"):
+        os.remove(f"pes/{tag}__{ads}.partial.npz")
     bad = int((res["flags"] > 0).sum())
     print(f"wrote {out}: {g1}x{g2} grid, corrugation {np.nanmax(res['E_rel']):.3f} eV, {bad} flagged points")
 

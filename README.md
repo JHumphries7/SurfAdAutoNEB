@@ -305,7 +305,8 @@ MLIP on that slab and estimates steps 5 and 7. On a CPU node, give the job one t
 For shorter jobs (e.g. to fit a 4 h queue), run one case per job instead: `--array=1-<number of cases>` and
 `python $AB/05_pes.py $SLURM_ARRAY_TASK_ID` (case numbers are the order in `cases.json`). Cases of the same
 slab then each relax the clean slab once, which only takes a few minutes. A job that hits its time limit can
-simply be resubmitted: finished maps and the relaxed clean slab are kept, only the unfinished map restarts.
+simply be resubmitted: it continues where it stopped (finished maps, the relaxed clean slab and every
+finished point of an unfinished map are kept, in `pes/<slab>__<adatom>.partial.npz`).
 
 ### 6. Migration path
 
