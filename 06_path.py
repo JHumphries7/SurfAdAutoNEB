@@ -50,6 +50,9 @@ for c in project.pick_cases(a.cases, a.all):
         "saddles": [{"xy": s[0].round(3).tolist(), "E": round(s[1] - E0, 4),
                      "true_saddle": bool((s[2] < 0).sum() == 1)} for s in saddles],
         "flagged_points": int((F > 0).sum()),
+        "flag_reasons": {"adatom held up by the floor": int((F & 1 > 0).sum()),
+                         "relaxation not converged": int((F & 2 > 0).sum()),
+                         "surface atom moved > 0.5 A": int((F & 4 > 0).sum())},
     }
     project.save_json(f"pes/{cid}_route.json", report)
 
@@ -73,11 +76,14 @@ for c in project.pick_cases(a.cases, a.all):
     fig.axes[-1].set_ylabel("adatom z (A)")
     ax[1, 0].set_title("relaxed adatom height")
     ax[1, 1].imshow(F.T, origin="lower", cmap="Reds", vmin=0, vmax=7)
-    ax[1, 1].set_title("flagged grid points (0 = fine)")
+    why = ", ".join(f"{n} {k}" for k, n in report["flag_reasons"].items() if n)
+    ax[1, 1].set_title("flagged grid points" + (f"\n{why}" if why else ": none"), fontsize=9)
     plt.tight_layout()
     plt.savefig(f"pes/{cid}_route.png", dpi=130)
     plt.close(fig)
     print(f"{cid}: barrier on the map {report['barrier_map_eV']:.3f} eV, {report['n_hops']} hop(s), "
           f"{report['flagged_points']} flagged points -> pes/{cid}_route.png")
+    if report["flagged_points"]:
+        print("   flagged: " + "; ".join(f"{k}: {n}" for k, n in report["flag_reasons"].items()))
 
 print("next: python 07_neb.py   (on a GPU node)")

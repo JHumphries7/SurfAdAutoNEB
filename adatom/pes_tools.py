@@ -11,6 +11,7 @@ import numpy as np
 from ase import Atoms
 from ase.constraints import FixAtoms, FixCartesian, Hookean
 from ase.data import covalent_radii, atomic_numbers
+from ase.io import write
 from ase.geometry import find_mic
 from ase.optimize import BFGS, FIRE
 from scipy import ndimage, optimize
@@ -141,11 +142,13 @@ def scan_pes(slab: Atoms, prim: Atoms, n_rep, ads_symbol: str, calc_factory,
              m1: int, m2: int, n_fixed_layers: int, *, relax_substrate=True,
              d0=None, fmax=0.02, steps=300, optimizer=BFGS, layer_tol=0.3,
              use_symmetry=True, symprec=1e-3, warm_start=True,
-             z_floor_offset=0.3, wall_k=10.0, traj_prefix=None, verbose=True, checkpoint=None):
+             z_floor_offset=0.3, wall_k=10.0, traj_prefix=None, verbose=True, checkpoint=None,
+             save_to=None):
     """Constrained PES scan: adatom x, y fixed and z free; substrate relaxed except the
     bottom n_fixed_layers planes (or fully frozen if relax_substrate=False).
     Flags: 1 = adatom hit the floor, 2 = not converged, 4 = surface atom moved > 0.5 A.
-    checkpoint: .npz file updated after every point; a rerun continues from it."""
+    checkpoint: .npz file updated after every point; a rerun continues from it.
+    save_to: .extxyz file that collects the relaxed structure of every point (for inspection)."""
     n1, n2 = n_rep
     a1, a2 = prim.cell[0].copy(), prim.cell[1].copy()
     layers = layers_by_z(slab, layer_tol)
@@ -231,6 +234,11 @@ def scan_pes(slab: Atoms, prim: Atoms, n_rep, ads_symbol: str, calc_factory,
         E_nodes[k], z_nodes[k], flag_nodes[k] = E, atoms.positions[ia, 2], fl
         prev = atoms.copy()
         prev.calc = None
+        if save_to:
+            out = prev.copy()
+            out.set_constraint()
+            out.info.update(i=int(i), j=int(j), E=float(E), flag=int(fl))
+            write(save_to, out, format="extxyz", append=True)
         if checkpoint:                             # rename at the end, so a killed job leaves no half file
             np.savez(checkpoint + ".tmp.npz", E=E_nodes, z=z_nodes, flags=flag_nodes, m1=m1, m2=m2)
             os.replace(checkpoint + ".tmp.npz", checkpoint)

@@ -23,6 +23,10 @@ ap.add_argument("--all", action="store_true")
 ap.add_argument("--slab", help="run every case of one slab (name or number from --list-slabs)")
 ap.add_argument("--list-slabs", action="store_true", help="print the numbered slabs and stop")
 ap.add_argument("--redo", action="store_true", help="recompute existing maps")
+ap.add_argument("--warm-start", action="store_true",
+                help="start each point from the previous point's relaxed slab (faster, but a distorted surface carries over)")
+ap.add_argument("--save-structures", action="store_true",
+                help="keep every point's relaxed structure in pes/<slab>__<adatom>_points.extxyz")
 a = ap.parse_args()
 if a.list_slabs:
     for i, t in enumerate(project.slab_tags(), 1):
@@ -41,8 +45,10 @@ for tag, ads in sorted({(c["slab"], c["adatom"]) for c in project.pick_cases(a.c
     if os.path.exists(out) and not a.redo and not os.path.exists(f"pes/{tag}__{ads}.partial.npz"):
         print(f"{out} exists, skipping (use --redo to recompute)")
         continue
-    if a.redo and os.path.exists(f"pes/{tag}__{ads}.partial.npz"):
-        os.remove(f"pes/{tag}__{ads}.partial.npz")
+    if a.redo:
+        for f in (f"pes/{tag}__{ads}.partial.npz", f"pes/{tag}__{ads}_points.extxyz"):
+            if os.path.exists(f):
+                os.remove(f)
     m = meta[tag]
     prim = read(f"slabs/{tag}_1x1.extxyz")
     slab = prim.repeat((*m["repeat"], 1))
@@ -72,7 +78,8 @@ for tag, ads in sorted({(c["slab"], c["adatom"]) for c in project.pick_cases(a.c
             res = pt.scan_pes(slab, prim, m["repeat"], ads, lambda: get_calc(backend, d3), g1, g2,
                               n_fixed_layers=n_fix, relax_substrate=relax, fmax=fmax, steps=300,
                               optimizer=BFGS, layer_tol=tol, use_symmetry=sym, symprec=1e-2,
-                              checkpoint=f"pes/{tag}__{ads}.partial.npz")
+                              checkpoint=f"pes/{tag}__{ads}.partial.npz", warm_start=a.warm_start,
+                              save_to=f"pes/{tag}__{ads}_points.extxyz" if a.save_structures else None)
             break
         except ValueError:
             continue
