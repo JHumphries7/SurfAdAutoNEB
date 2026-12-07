@@ -354,6 +354,11 @@ Surface symmetry (the same operations step 5 uses) saves work here and in step 8
   hollow) has its saddle at the middle of the path. It gets one relaxation there, adatom x and y fixed,
   instead of an NEB. This is used only if the energy map also peaks at the middle of the path.
 
+Before the NEBs, every minimum on the route is relaxed freely. A map minimum that slides more than
+0.5 Å away (it was a shallow dip on the map, not a real minimum) is dropped and its two hops are joined
+into one NEB. A symmetric-hop shortcut whose midpoint still pushes the adatom sideways (> 0.1 eV/Å)
+falls back to a full NEB.
+
 What was done for each hop is recorded in `neb/<case>.json` (`method`, `same_as`, `start_same_as`).
 `--no-symmetry` runs a full NEB for every hop.
 
@@ -365,7 +370,8 @@ python $AB/check_neb.py --all --hessian    # adds the saddle-curvature test (loa
 ```
 
 It prints "looks fine" or a list of warnings for each case, and writes `neb/check/<case>.png` (map with
-the NEB path drawn on it, NEB energy profile against the map, top and side views of the highest saddle)
+the NEB path drawn on it, the energy along the whole route from the NEBs and from the map, all
+measured from the lowest minimum, top and side views of the highest saddle)
 and `neb/check/<case>.txt`. It warns when a minimum wandered off the map's site, the route doesn't start
 at the lowest site, the NEB didn't converge or has its maximum at an end, the band dips below its end
 points or has two barriers, force remains on the saddle, the NEB and map barriers differ by more than

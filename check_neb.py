@@ -101,7 +101,8 @@ for c in project.pick_cases(a.cases, a.all, a.slab):
     hops = info["hops"]
     d = np.load(f"pes/{tag}__{ads}.npz")
     surf = pt.PeriodicSurface(d["E_rel"], d["a1"], d["a2"], d["origin"])
-    routes = [np.load(f"pes/{cid}_hop{h}.npy") for h in range(len(hops))]
+    routes = [np.load(f"neb/{cid}_hop{h}_route.npy") if os.path.exists(f"neb/{cid}_hop{h}_route.npy")
+              else np.load(f"pes/{cid}_hop{h}.npy") for h in range(len(hops))]
     clean = read(f"pes/{tag}_clean.extxyz")
     top = pt.layers_by_z(clean, 0.3)[-1]
     zcut = meta[tag]["zcut"]
@@ -113,9 +114,14 @@ for c in project.pick_cases(a.cases, a.all, a.slab):
     lines.append("minima (relaxed with the MLIP):")
     for h, s in enumerate(IS):
         moved = np.linalg.norm(mic_xy(np.r_[s.positions[-1, :2] - routes[h][0], 0], clean.cell))
-        lines.append(f"  min {h}: E - lowest = {E_IS[h] - E_IS.min():.3f} eV, moved {moved:.2f} A from the map's site")
+        e_map = float(surf(routes[h][0])[0])
+        lines.append(f"  min {h}: E - lowest = {E_IS[h] - E_IS.min():.3f} eV (map {e_map:.3f} eV), "
+                     f"moved {moved:.2f} A from the map's site")
         if moved > 0.5:
             warn.append(f"min {h}: the adatom left the map's site while relaxing ({moved:.2f} A)")
+        if abs(E_IS[h] - E_IS.min() - e_map) > 0.3:
+            warn.append(f"min {h}: relaxed freely it is {E_IS[h] - E_IS.min():.2f} eV above the lowest minimum, "
+                        f"the map says {e_map:.2f} eV")
         w, _ = surface_check(s, clean, top, f"min {h}")
         warn += w
     if E_IS.argmin() != 0 and E_IS[0] - E_IS.min() > 0.02:
@@ -162,12 +168,10 @@ for c in project.pick_cases(a.cases, a.all, a.slab):
                 warn.append(f"hop {h}: {f_ts:.2f} eV/A left on the saddle image")
 
         # NEB against the energy map along the same route
-        r = routes[h]
-        Em = surf(r)
-        db = hp["forward"] - (Em.max() - Em[0])
-        lines.append(f"  map along the route: forward {Em.max() - Em[0]:.3f} eV (NEB - map = {db:+.3f} eV)")
-        if abs(db) > 0.25:
-            warn.append(f"hop {h}: NEB and map barriers differ by {db:+.2f} eV")
+        e_ts, e_map = E[ts] - E_IS.min(), float(surf(routes[h]).max())
+        lines.append(f"  saddle: {e_ts:.3f} eV above the lowest minimum, map's highest point on this hop {e_map:.3f} eV")
+        if abs(e_ts - e_map) > 0.3:
+            warn.append(f"hop {h}: saddle {e_ts:.2f} eV above the lowest minimum, the map says {e_map:.2f} eV")
 
         w, disp = surface_check(band[ts], clean, top, f"hop {h} saddle")
         warn += w
@@ -200,22 +204,44 @@ for c in project.pick_cases(a.cases, a.all, a.slab):
         ax[0, 0].plot(xy[:, 0], xy[:, 1], "o-", color="w", mec="k", ms=5, lw=1, zorder=6)
         ax[0, 0].annotate(f"hop {h}", xy[len(xy) // 2], color="w", fontsize=9, zorder=7,
                           xytext=(5, 5), textcoords="offset points")
-    for s in IS:
-        ax[0, 0].plot(*s.positions[-1, :2], "s", mfc="gold", mec="k", ms=7, zorder=7)
-    ax[0, 0].set_title("map, route (red), NEB adatom positions (white), relaxed minima (gold)", fontsize=9)
+    for h, st in enumerate(IS):
+        p, q = routes[h][0], st.positions[-1, :2]
+        if np.linalg.norm(q - p) > 0.1:
+            ax[0, 0].annotate("", q, p, arrowprops=dict(arrowstyle="->", color="gold", lw=1.5), zorder=7)
+        ax[0, 0].plot(*q, "s", mfc="gold", mec="k", ms=7, zorder=7)
+    ax[0, 0].set_title("map, route (red), NEB adatom positions (white),\nrelaxed minima (gold; arrow = moved from the map's site)", fontsize=9)
 
-    for h, (b, E) in bands.items():
+    # one profile along the whole route, every energy measured from the lowest relaxed minimum
+    seg = [np.linalg.norm(np.diff(r, axis=0), axis=1).sum() for r in routes]
+    s0 = np.r_[0, np.cumsum(seg)]
+    full = np.vstack([routes[0]] + [r[1:] for r in routes[1:]])
+    s_full = np.r_[0, np.cumsum(np.linalg.norm(np.diff(full, axis=0), axis=1))]
+    ax[0, 1].plot(s_full, surf(full), "--", color="0.4", label="energy map along the route")
+    for h, hp in enumerate(hops):
+        k = h if hp["same_as"] is None else hp["same_as"]
+        if k not in bands:
+            continue
+        b, E = bands[k]
         xy = np.array([im.positions[-1, :2] for im in b])
-        s_neb = np.r_[0, np.cumsum(np.linalg.norm(np.diff(xy, axis=0), axis=1))]
-        r = routes[h]
-        s_map = np.r_[0, np.cumsum(np.linalg.norm(np.diff(r, axis=0), axis=1))]
-        Em = surf(r)
-        line, = ax[0, 1].plot(s_neb, E - E[0], "o-", label=f"hop {h} NEB")
-        ax[0, 1].plot(s_map, Em - Em[0], "--", color=line.get_color(), label=f"hop {h} map")
-    ax[0, 1].set_xlabel("adatom distance along the hop (A)")
-    ax[0, 1].set_ylabel("E - E(start) (eV)")
+        frac = np.r_[0, np.cumsum(np.linalg.norm(np.diff(xy, axis=0), axis=1))]
+        frac = frac / max(frac[-1], 1e-9)
+        Ek = E - E_IS.min()
+        if "reversed" in hp["method"]:
+            frac, Ek = 1 - frac[::-1], Ek[::-1]
+        copied = hp["same_as"] is not None
+        ax[0, 1].plot(s0[h] + frac * seg[h], Ek, "o-", color="C1" if copied else "C0",
+                      mfc="w" if copied else None, ms=5, zorder=3)
+        ax[0, 1].axvline(s0[h], color="0.85", lw=0.8, zorder=0)
+        ax[0, 1].text(s0[h] + seg[h] / 2, 1.02, f"hop {h}", transform=ax[0, 1].get_xaxis_transform(),
+                      ha="center", fontsize=8)
+    ax[0, 1].plot(s0[:-1], E_IS - E_IS.min(), "s", mfc="gold", mec="k", ms=8, zorder=4, label="relaxed minima")
+    ax[0, 1].plot(s0[-1], 0, "s", mfc="gold", mec="k", ms=8, zorder=4)
+    ax[0, 1].plot([], [], "o-", color="C0", label="NEB (computed)")
+    ax[0, 1].plot([], [], "o-", color="C1", mfc="w", label="NEB (copied by symmetry)")
+    ax[0, 1].set_xlabel("distance along the route (A)")
+    ax[0, 1].set_ylabel("E - lowest minimum (eV)")
     ax[0, 1].legend(fontsize=8)
-    ax[0, 1].set_title("NEB (points) against the map (dashed)")
+    ax[0, 1].set_title("whole route: NEB against the map", pad=16)
 
     if ts_worst is not None:
         _, h, at, disp = ts_worst

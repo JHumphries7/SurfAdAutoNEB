@@ -6,7 +6,8 @@ relaxation there (adatom x, y fixed) instead of an NEB. Use --no-symmetry to run
 
   python 07_neb.py --slab 2            (every case of slab 2; use $SLURM_ARRAY_TASK_ID in a job array)
   python 07_neb.py --all
-Writes neb/<case>_hop<h>_{IS,TS,FS,band}.extxyz and neb/<case>.json.
+A map minimum that slides more than 0.5 A when relaxed freely is dropped and its two hops are joined.
+Writes neb/<case>_hop<h>_{IS,TS,FS,band}.extxyz, neb/<case>_hop<h>_route.npy and neb/<case>.json.
 """
 import argparse
 import glob
@@ -76,10 +77,35 @@ for c in project.pick_cases(a.cases, a.all, a.slab):
             im.calc = SinglePointCalculator(im, energy=e, forces=f)
         return np.array([im.get_potential_energy() for im in images])
 
+    for old in glob.glob(f"neb/{cid}_hop*"):
+        os.remove(old)
+
     # end points: the minima along the route, then the periodic image of the first one
     states = [relaxed_state(p[0]) for p in paths]
     shift = c["shift"][0] * a1 + c["shift"][1] * a2
     states.append(pt.translate_state(states[0], ideal, shift))
+
+    # A map minimum that slides more than 0.5 A when relaxed freely is not a real minimum (or it is the
+    # same site as its neighbour): drop it and join the two hops on either side into one.
+    keep, dropped = [0], []
+    for h in range(1, len(paths)):
+        p = states[h].positions[-1, :2]
+        if np.linalg.norm(p - paths[h][0]) > 0.5 or np.linalg.norm(p - states[keep[-1]].positions[-1, :2]) < 0.3 \
+                or np.linalg.norm(p - states[-1].positions[-1, :2]) < 0.3:
+            dropped.append(h)
+        else:
+            keep.append(h)
+    E_all = [s.get_potential_energy() for s in states[:-1]]
+    if dropped:
+        print(f"{cid}: map minima {dropped} slid away when relaxed freely; their hops are joined")
+        if min(E_all) < E_all[0] - 0.02:
+            print(f"   note: a dropped minimum relaxed {E_all[0] - min(E_all):.3f} eV below the start")
+        b = keep + [len(paths)]
+        paths = [np.vstack([paths[b[i]]] + [paths[k][1:] for k in range(b[i] + 1, b[i + 1])])
+                 for i in range(len(keep))]
+        states = [states[k] for k in keep] + [states[-1]]
+    for h, p in enumerate(paths):
+        np.save(f"neb/{cid}_hop{h}_route.npy", p)
     E_min = [s.get_potential_energy() for s in states[:-1]]
     ops = [] if a.no_symmetry else pt.surface_ops(read(f"slabs/{tag}_1x1.extxyz"), symprec=1e-2)
     xy = [s.positions[-1, :2] for s in states]          # adatom positions of the minima
@@ -118,8 +144,14 @@ for c in project.pick_cases(a.cases, a.all, a.slab):
             images = [IS.copy(), relaxed_state(mid, fix_xy=True), FS.copy()]
             E = single_points(images)
             converged, method = True, "symmetric hop: saddle at the midpoint"
-        else:
-            images = pt.neb_images_from_path(IS, FS, path, surf_z, n_images=cfg["neb"]["n_images"])
+            f_xy = np.linalg.norm(images[1].get_forces(apply_constraint=False)[-1, :2])
+            if f_xy > 0.1:                              # the midpoint is not a stationary point after all
+                print(f"{cid} hop {h}: {f_xy:.2f} eV/A on the adatom at the midpoint, running an NEB instead")
+                symmetric = False
+        if not symmetric:
+            length = np.linalg.norm(np.diff(path, axis=0), axis=1).sum()
+            n_img = min(max(cfg["neb"]["n_images"], int(round(length / 0.25)) + 1), 17)
+            images = pt.neb_images_from_path(IS, FS, path, surf_z, n_images=n_img)
             calc = get_calc(backend, d3)
             for im in images:
                 im.calc = calc
