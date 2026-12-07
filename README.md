@@ -309,6 +309,11 @@ points. `--save-structures` keeps every point's relaxed structure in `pes/<slab>
 Flags: 1 = the adatom was held up by the floor below it, 2 = the relaxation did not converge,
 4 = a surface atom moved more than 0.5 A. Step 6 prints how many points have each flag.
 
+To see what the surface does at the flagged points, run `python $AB/inspect_pes.py <case>` (or `--all`)
+after a `--save-structures` run. It sorts every point into ok, local (a few atoms moved near the adatom)
+or sliding (the whole top plane shifted sideways together, an artefact of holding the adatom's x, y), and
+draws an overview plus top and side views of the worst points in `pes/inspect/`.
+
 For shorter jobs (e.g. to fit a 4 h queue), run one case per job instead: `--array=1-<number of cases>` and
 `python $AB/05_pes.py $SLURM_ARRAY_TASK_ID` (case numbers are the order in `cases.json`). Cases of the same
 slab then each relax the clean slab once, which only takes a few minutes. A job that hits its time limit can
