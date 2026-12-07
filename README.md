@@ -357,6 +357,21 @@ Surface symmetry (the same operations step 5 uses) saves work here and in step 8
 What was done for each hop is recorded in `neb/<case>.json` (`method`, `same_as`, `start_same_as`).
 `--no-symmetry` runs a full NEB for every hop.
 
+Before step 8, check the results:
+
+```bash
+python $AB/check_neb.py --all              # seconds, login node is fine
+python $AB/check_neb.py --all --hessian    # adds the saddle-curvature test (loads the MLIP: use a short job)
+```
+
+It prints "looks fine" or a list of warnings for each case, and writes `neb/check/<case>.png` (map with
+the NEB path drawn on it, NEB energy profile against the map, top and side views of the highest saddle)
+and `neb/check/<case>.txt`. It warns when a minimum wandered off the map's site, the route doesn't start
+at the lowest site, the NEB didn't converge or has its maximum at an end, the band dips below its end
+points or has two barriers, force remains on the saddle, the NEB and map barriers differ by more than
+0.25 eV, the surface slid, the adatom sank in or a surface atom popped out, or (with `--hessian`) the
+saddle has more or fewer than one downhill direction.
+
 ### 8. DFT inputs for minima and saddles
 
 ```bash
