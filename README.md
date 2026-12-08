@@ -264,6 +264,12 @@ The script writes the slabs to `slabs/` and a clean-slab relaxation to `dft/<sla
 The bottom half of each slab is fixed and a dipole correction is included.
 
 Useful options: `--planes 12` (exact number of atomic planes), `--thickness 15`, `--repeat 4 4`.
+
+Facets are always given in the conventional cell's indices, and by default the slab's 1x1 cell is built
+from the conventional cell. For an fcc metal that makes the (111) "1x1" a 2x2 cell (4 atoms per plane) and
+the (100) "1x1" a c(2x2) cell. To get the usual surface-science NxN cells, add `--primitive`, which builds
+from the primitive cell: `--facet 1 1 1 --primitive --repeat 3 3` is the standard 3x3 fcc(111) cell
+(9 atoms per plane). Slab names then end in `p`, e.g. `111p_t1_Cu`.
 Step 4 refuses to run until step 3 has saved the relaxed cell; `--unrelaxed` skips that check
 (as in the self-test).
 

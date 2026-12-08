@@ -4,11 +4,18 @@ Builds the slabs and writes the clean-slab QE relax inputs.
   python 04_choose_cases.py                      (interactive)
   python 04_choose_cases.py --list               (only show the options)
   python 04_choose_cases.py --facet 0 1 0 --terminations 1,3 --species Mo,C --directions all
+  python 04_choose_cases.py --facet 1 1 1 --primitive --repeat 3 3   (a true 3x3 fcc(111) cell)
+
+Facets are always given in the indices of the conventional cell (the one in config.yaml). By default the
+slab's 1x1 cell is built from the conventional cell, so for fcc (111) it is already 2x2 in the usual
+surface-science sense, and for fcc (100) it is c(2x2). --primitive builds from the primitive cell instead,
+so 1x1 means one atom per plane for an fcc metal and --repeat N N gives the usual NxN cell.
 """
 import argparse
 import os
 import sys
 
+import numpy as np
 from ase.io import read, write
 from pymatgen.core import Structure
 from pymatgen.core.surface import get_symmetrically_distinct_miller_indices
@@ -24,6 +31,7 @@ ap.add_argument("--directions", help="a1, a2 or all")
 ap.add_argument("--planes", type=int, help="number of atomic planes in the slab")
 ap.add_argument("--thickness", type=float, help="minimum slab thickness, Angstrom")
 ap.add_argument("--repeat", type=int, nargs=2, metavar=("N1", "N2"), help="in-plane supercell")
+ap.add_argument("--primitive", action="store_true", help="build slabs from the primitive cell (smallest surface cell)")
 ap.add_argument("--list", action="store_true", help="show the options and stop")
 ap.add_argument("--unrelaxed", action="store_true", help="build slabs from the unrelaxed cell (skip steps 2-3)")
 a = ap.parse_args()
@@ -36,6 +44,28 @@ print(f"building slabs from {cfg['structure']}")
 sl = cfg["slab"]
 bulk = read(cfg["structure"])
 elements = sorted(set(bulk.get_chemical_symbols()))
+
+# --primitive: build from the primitive cell. M maps conventional to primitive (rows: primitive vectors in
+# conventional ones), so Miller indices go h' = M h and directions go u = M^T u'.
+build, M = bulk, np.eye(3)
+if a.primitive:
+    from pymatgen.io.ase import AseAtomsAdaptor
+    build = AseAtomsAdaptor.get_atoms(AseAtomsAdaptor.get_structure(bulk).get_primitive_structure())
+    M = build.cell[:] @ np.linalg.inv(bulk.cell[:])
+    if not np.allclose(M * 6, np.round(M * 6), atol=1e-4):
+        sys.exit("could not relate the primitive cell to the conventional one")
+    print(f"building from the primitive cell ({len(build)} atoms instead of {len(bulk)})")
+
+
+def integers(v):
+    """Smallest integer vector along v."""
+    v = np.asarray(v, float)
+    for m in range(1, 25):
+        w = v * m
+        if np.allclose(w, np.round(w), atol=1e-4):
+            w = np.round(w).astype(int)
+            return tuple(int(x) for x in w // np.gcd.reduce(np.abs(w[w != 0])))
+    sys.exit(f"could not convert {v} to integers")
 n_planes = a.planes or sl["n_planes"]
 thickness = a.thickness or sl["min_thickness"]
 
@@ -55,13 +85,19 @@ known = {c["id"] for c in data["cases"]}
 species = None
 
 for hkl in facets:
-    name = slabs.hkl_name(hkl)
-    terms = slabs.terminations(bulk, hkl, n_planes, thickness, sl["vacuum"], sl["plane_tol"])
+    name = slabs.hkl_name(hkl) + ("p" if a.primitive else "")
+    hkl_b = integers(M @ np.array(hkl)) if a.primitive else tuple(hkl)
+    terms = slabs.terminations(build, hkl_b, n_planes, thickness, sl["vacuum"], sl["plane_tol"])
     best = max(t["bonds_kept"] for t in terms)
     labels = [f"top: {t['top']:6s} on {t['below']:6s} gap {t['gap']:.2f} A | bonds kept: {t['bonds']:18s}"
               f"| {t['n_planes']} planes, {t['thickness']:.1f} A"
               + ("   <- fewest broken bonds" if t["bonds_kept"] == best else "") for t in terms]
-    dirs = slabs.inplane_directions(bulk, hkl, terms[0]["prim"])
+    dirs = slabs.inplane_directions(build, hkl_b, terms[0]["prim"])
+    if a.primitive:                       # directions in the conventional cell's indices
+        for d in dirs:
+            if d["uvw"] != "[?]":
+                u = integers(M.T @ np.array(d["uvw"].strip("[]").split(), float))
+                d["uvw"] = "[" + " ".join(map(str, u)) + "]"
     dir_labels = [f"{d['name']} = {d['uvw']}, {d['length']:.3f} A" for d in dirs]
 
     if a.list:
