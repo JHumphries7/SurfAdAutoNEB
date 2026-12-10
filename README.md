@@ -276,6 +276,17 @@ The bottom half of each slab is fixed and a dipole correction is included.
 
 Useful options: `--planes 12` (exact number of atomic planes), `--thickness 15`, `--repeat 4 4`.
 
+For a wire along a conventional lattice vector (the transport directions in Tyner et al.), use the shortcut
+
+```bash
+python $AB/04_choose_cases.py --transport a --terminations all --species all
+```
+
+`--transport a` (or `b`, `c`) builds the two facets that contain that axis (for `a`: (0 1 0) and (0 0 1); one
+of them is dropped if symmetry makes them equivalent) and picks, on each, the in-plane direction along the
+axis. `--facet` and `--directions` still work and override those choices; `--list` marks the matching
+direction with "<- along the transport axis".
+
 Facets are always given in the conventional cell's indices, and by default the slab's 1x1 cell is built
 from the conventional cell. For an fcc metal that makes the (111) "1x1" a 2x2 cell (4 atoms per plane) and
 the (100) "1x1" a c(2x2) cell. To get the usual surface-science NxN cells, add `--primitive`, which builds

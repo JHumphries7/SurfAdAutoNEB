@@ -5,6 +5,11 @@ Builds the slabs and writes the clean-slab QE relax inputs.
   python 04_choose_cases.py --list               (only show the options)
   python 04_choose_cases.py --facet 0 1 0 --terminations 1,3 --species Mo,C --directions all
   python 04_choose_cases.py --facet 1 1 1 --primitive --repeat 3 3   (a true 3x3 fcc(111) cell)
+  python 04_choose_cases.py --transport a --terminations all --species all
+
+--transport a|b|c is the shortcut for a transport (wire) axis along a conventional lattice vector, as in
+Tyner et al.: it takes the two facets that contain that axis (for a: (0 1 0) and (0 0 1)) and, on each, the
+in-plane direction along it. --facet and --directions still work and override those choices.
 
 Facets are always given in the indices of the conventional cell (the one in config.yaml). By default the
 slab's 1x1 cell is built from the conventional cell, so for fcc (111) it is already 2x2 in the usual
@@ -28,6 +33,8 @@ ap.add_argument("--max-index", type=int, default=1, help="largest Miller index i
 ap.add_argument("--terminations", help="e.g. 1,3 or all (numbers from the printed list)")
 ap.add_argument("--species", help="e.g. Mo,C or all")
 ap.add_argument("--directions", help="a1, a2 or all")
+ap.add_argument("--transport", choices=["a", "b", "c"],
+                help="wire axis: the two facets containing it, migration along it")
 ap.add_argument("--planes", type=int, help="number of atomic planes in the slab")
 ap.add_argument("--thickness", type=float, help="minimum slab thickness, Angstrom")
 ap.add_argument("--repeat", type=int, nargs=2, metavar=("N1", "N2"), help="in-plane supercell")
@@ -69,9 +76,32 @@ def integers(v):
 n_planes = a.planes or sl["n_planes"]
 thickness = a.thickness or sl["min_thickness"]
 
+AXES = {"a": (1, 0, 0), "b": (0, 1, 0), "c": (0, 0, 1)}
+
+
+def along(uvw, axis):
+    """True if the direction label '[u v w]' is parallel to the axis vector."""
+    if uvw == "[?]":
+        return False
+    return not np.any(np.cross(np.array(uvw.strip("[]").split(), float), axis))
+
+
 # 1) facets
 if a.facet:
     facets = [tuple(f) for f in a.facet]
+elif a.transport:                          # the two principal planes that contain the axis
+    facets = [AXES[x] for x in "abc" if x != a.transport]
+    from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
+    ax = np.array(AXES[a.transport])
+    h1, h2 = (np.array(f) for f in facets)
+    for op in SpacegroupAnalyzer(Structure.from_file(cfg["structure"])).get_symmetry_operations():
+        R = op.rotation_matrix                 # fractional coordinates
+        g = np.linalg.inv(R).T @ h1            # how Miller indices transform
+        if np.allclose(np.abs(R @ ax), ax) and (np.allclose(g, h2) or np.allclose(g, -h2)):
+            print(f"({' '.join(map(str, h2))}) is equivalent to ({' '.join(map(str, h1))}) by symmetry: only the first is built")
+            facets = facets[:1]
+            break
+    print(f"transport along {a.transport}: facets " + ", ".join(f"({h} {k} {l})" for h, k, l in facets))
 else:
     options = get_symmetrically_distinct_miller_indices(Structure.from_file(cfg["structure"]), a.max_index)
     labels = ["(%d %d %d)" % tuple(f) for f in options]
@@ -99,6 +129,14 @@ for hkl in facets:
                 u = integers(M.T @ np.array(d["uvw"].strip("[]").split(), float))
                 d["uvw"] = "[" + " ".join(map(str, u)) + "]"
     dir_labels = [f"{d['name']} = {d['uvw']}, {d['length']:.3f} A" for d in dirs]
+    wire = None
+    if a.transport:
+        wire = [i for i, d in enumerate(dirs) if along(d["uvw"], AXES[a.transport])]
+        if wire:
+            dir_labels[wire[0]] += f"   <- along the transport axis {a.transport}"
+        elif not a.directions and not a.list:
+            sys.exit(f"({hkl[0]} {hkl[1]} {hkl[2]}) has no in-plane lattice vector along {a.transport}: "
+                     "pick one with --directions (see --list)")
 
     if a.list:
         print(f"\nFacet ({hkl[0]} {hkl[1]} {hkl[2]})")
@@ -115,6 +153,8 @@ for hkl in facets:
         else:
             species = [elements[i] for i in project.choose("Adatom species:", elements, a.species)]
     preset = a.directions.replace("a", "") if a.directions and a.directions != "all" else a.directions
+    if preset is None and wire:
+        preset = str(wire[0] + 1)
     d_idx = project.choose("Migration directions (in-plane lattice vectors):", dir_labels, preset)
 
     for ti in t_idx:
