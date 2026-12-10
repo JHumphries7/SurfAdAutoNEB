@@ -22,7 +22,7 @@ Each script either generates input files for you to run, or is itself the job to
 | 6 | `06_path.py` | Finds and plots the migration path on the map | – (look at the plot) |
 | 7 | `07_neb.py` | Climbing-image NEB along the path (MLIP) | this script, on a GPU node |
 | 8 | `08_dft_inputs.py` | Writes QE inputs for the minima and saddle points | `pw.x` on `dft/<case>/*.pwi` |
-| 9 | `09_results.py` | Collects E_f, E_m, E_A into a table and `results.csv` | – |
+| 9 | `09_results.py` | Collects E_f, E_m, E_A (over the chemical-potential window) into a table and `results.csv` | – |
 | 10 | `10_nebx_input.py` | Optional: `neb.x` input for a full DFT NEB check of one hop | `neb.x` |
 
 Run the steps in order: the slabs in step 4 are cut from the cell relaxed in steps 2–3.
@@ -234,6 +234,17 @@ The host can never be skipped. Skipped phases are recorded in `chempots.json`.
 Check the printed pressures: after a `vc-relax` they should be close to zero (within a few kbar).
 Without relaxation, a few tens of kbar is normal.
 
+It also prints the window: the range of each Δμ over the vertices. For a binary compound you can draw the
+hull and the window with
+
+```bash
+python $AB/plot_chempots.py      # writes chempots_diagram.png (binary compounds only)
+```
+
+Left panel: formation energy of every bulk phase you computed, with the hull. Right panel: the Δμ plane, with
+your material's line, the other phases dashed, and the window as the thick segment between the two vertices
+(the reference one starred).
+
 ### 4. Choose what to compute
 
 ```bash
@@ -414,8 +425,20 @@ For each case:
 - E_m = E(highest saddle on the route) − E(lowest minimum)
 - E_A = E_f + E_m
 
-The table also shows the MLIP barrier and which runs are still missing. Results go to `results.csv` (eV).
-The lowest E_A over all cases is the material's value.
+E_f and E_A depend on the chemical potentials, so the table gives them at the reference vertex and, as
+"E_A window", over the whole stability window (for a binary, the metal-rich and anion-rich ends).
+`results.csv` has E_f and E_A at every vertex. E_m does not depend on the chemical potentials.
+
+`F_xy` is the in-plane force on the adatom at the DFT saddle (eV/Å, the largest over the saddles), read from
+the last force block of each saddle output. A saddle slightly off its true position has an energy error of
+about F²/(2k), with k the curvature (1–3 eV/Å² for a typical adatom): below ~0.1 eV/Å the saddle energy is
+good to a few meV. Above 0.1 eV/Å the status says "check saddle position"; above 0.3 eV/Å it says the
+saddle is misplaced, and that case needs a DFT NEB (step 10).
+
+A case with E_f < 0 is flagged: that termination takes up adatoms by itself at those chemical potentials,
+so it is not the stable surface there and E_A = E_f + E_m does not apply. Every case on such a termination
+(all adatom species) is left out of the lowest E_A, which is the material's value. The table also shows
+the MLIP barrier and which runs are still missing. Results go to `results.csv` (eV).
 
 ### 10. Optional: full DFT NEB check
 

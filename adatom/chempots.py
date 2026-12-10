@@ -44,6 +44,17 @@ def reference_vertex(verts, host):
     return int(np.argmin([v["dmu"][anion] for v in verts]))
 
 
+def vertex_label(v, verts):
+    """Short name for a vertex: '<El>-rich' when one element is clearly at its richest there
+    (always the case for a binary), otherwise 'host + neighbours'."""
+    gain = {el: v["dmu"][el] - min(w["dmu"][el] for w in verts) for el in v["dmu"]}
+    rich = [el for el, g in gain.items() if g > 1e-6]
+    if len(verts) == 2 and len(rich) == 1:
+        return f"{rich[0]}-rich"
+    return "host + " + " + ".join(v["neighbours"] if isinstance(v["neighbours"][0], str)
+                                  else [e.name for e in v["neighbours"]])
+
+
 def _inside(comp, corners, elements):
     """True if comp is a mixture of the corner compositions."""
     vec = lambda c: [c.get_atomic_fraction(el) for el in elements]

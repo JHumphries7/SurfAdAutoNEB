@@ -75,6 +75,10 @@ for i, v in enumerate(verts):
     print(f"  [{i + 1}] host + " + " + ".join(e.name for e in v["neighbours"]) + mark)
     for el in v["mu"]:
         print(f"        mu_{el:2s} = {v['mu'][el]:12.4f}    delta-mu = {v['dmu'][el]:8.4f}")
+print("Window (delta-mu range over the vertices, eV):")
+for el in verts[0]["dmu"]:
+    lo, hi = min(v["dmu"][el] for v in verts), max(v["dmu"][el] for v in verts)
+    print(f"  {el:2s}  {lo:8.4f} to {hi:8.4f}   (width {hi - lo:.4f})")
 
 if "vcrelax" in host_out:                  # slabs are built from the relaxed host cell
     relaxed = qe.final_structure(host_out)
