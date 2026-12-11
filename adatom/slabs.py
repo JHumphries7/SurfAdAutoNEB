@@ -56,11 +56,12 @@ def terminations(bulk, hkl, n_planes=None, min_thickness=12.0, vacuum=15.0, tol=
     """Every distinct top termination of the (hkl) facet, including the opposite face.
     Returns a list of dicts with the 1x1 slab ('prim') and a description of its top surface."""
     vac_each = vacuum / 2
-    one = planes(surface(bulk, hkl, 1, vacuum=None), tol)
-    per_rep = len(one)
+    # planes per repeat unit: counted from the difference between a 4- and a 3-repeat stack, because a
+    # single repeat can cut a physical layer at the cell edge and count it twice
     probe = surface(bulk, hkl, 3, vacuum=None)
     P = planes(probe, tol)
-    if len(P) < 3 * per_rep:              # neighbouring repeats interleave closer than tol: planes merge
+    per_rep = len(planes(surface(bulk, hkl, 4, vacuum=None), tol)) - len(P)
+    if per_rep < 1 or len(P) <= per_rep:   # layers closer than tol all the way through: they merge
         raise ValueError(f"atomic planes of ({' '.join(map(str, hkl))}) are closer than plane_tol = {tol} A, "
                          "so its terminations can't be separated")
     rep_height = probe.positions[P[per_rep], 2].mean() - probe.positions[P[0], 2].mean()
