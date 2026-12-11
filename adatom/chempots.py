@@ -47,6 +47,8 @@ def reference_vertex(verts, host):
 def vertex_label(v, verts):
     """Short name for a vertex: '<El>-rich' when one element is clearly at its richest there
     (always the case for a binary), otherwise 'host + neighbours'."""
+    if not v["neighbours"]:                   # elemental host: mu is just the bulk energy
+        return "bulk"
     gain = {el: v["dmu"][el] - min(w["dmu"][el] for w in verts) for el in v["dmu"]}
     rich = [el for el, g in gain.items() if g > 1e-6]
     if len(verts) == 2 and len(rich) == 1:

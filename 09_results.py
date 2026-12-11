@@ -35,7 +35,7 @@ ref = a.vertex - 1 if a.vertex else chem["reference"]
 labels = [chempots.vertex_label(v, verts) for v in verts]
 print("chemical potentials (eV/atom):")
 for i, v in enumerate(verts):
-    print(f"  [{i + 1}] {labels[i]:10s} host + " + " + ".join(v["neighbours"])
+    print(f"  [{i + 1}] {labels[i]:10s} host" + "".join(" + " + n for n in v["neighbours"])
           + "  " + "  ".join(f"mu_{k} = {x:.4f}" for k, x in v["mu"].items())
           + ("   <- reference" if i == ref else ""))
 

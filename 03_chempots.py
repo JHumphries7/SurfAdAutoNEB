@@ -72,7 +72,7 @@ else:
 print("Vertices (mu in eV/atom, delta-mu relative to the elements):")
 for i, v in enumerate(verts):
     mark = "  <- reference" if i == ref else ""
-    print(f"  [{i + 1}] host + " + " + ".join(e.name for e in v["neighbours"]) + mark)
+    print(f"  [{i + 1}] host" + "".join(" + " + e.name for e in v["neighbours"]) + mark)
     for el in v["mu"]:
         print(f"        mu_{el:2s} = {v['mu'][el]:12.4f}    delta-mu = {v['dmu'][el]:8.4f}")
 print("Window (delta-mu range over the vertices, eV):")
