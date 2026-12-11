@@ -60,6 +60,9 @@ def terminations(bulk, hkl, n_planes=None, min_thickness=12.0, vacuum=15.0, tol=
     per_rep = len(one)
     probe = surface(bulk, hkl, 3, vacuum=None)
     P = planes(probe, tol)
+    if len(P) < 3 * per_rep:              # neighbouring repeats interleave closer than tol: planes merge
+        raise ValueError(f"atomic planes of ({' '.join(map(str, hkl))}) are closer than plane_tol = {tol} A, "
+                         "so its terminations can't be separated")
     rep_height = probe.positions[P[per_rep], 2].mean() - probe.positions[P[0], 2].mean()
     if n_planes is None:               # whole repeat units, so the slab is stoichiometric
         zs = [probe.positions[p, 2].mean() for p in P[:per_rep + 1]]

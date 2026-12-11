@@ -117,7 +117,13 @@ species = None
 for hkl in facets:
     name = slabs.hkl_name(hkl) + ("p" if a.primitive else "")
     hkl_b = integers(M @ np.array(hkl)) if a.primitive else tuple(hkl)
-    terms = slabs.terminations(build, hkl_b, n_planes, thickness, sl["vacuum"], sl["plane_tol"])
+    try:
+        terms = slabs.terminations(build, hkl_b, n_planes, thickness, sl["vacuum"], sl["plane_tol"])
+    except ValueError as err:
+        print(f"\nFacet ({hkl[0]} {hkl[1]} {hkl[2]}): skipped, {err}")
+        if a.list:
+            continue
+        sys.exit(1)
     best = max(t["bonds_kept"] for t in terms)
     labels = [f"top: {t['top']:6s} on {t['below']:6s} gap {t['gap']:.2f} A | bonds kept: {t['bonds']:18s}"
               f"| {t['n_planes']} planes, {t['thickness']:.1f} A"
